@@ -9,7 +9,7 @@ function resolveSarvamKey(req: NextRequest): string {
   const key = headerKey || envKey || "";
   if (!key || key === "your_sarvam_api_subscription_key_here") {
     throw new Error(
-      "Missing SARVAM_API_KEY. Run `npm run setup`, set it in `.env.local`, or click the Key icon in the top bar."
+        "Missing SARVAM_API_KEY. Run `npm run setup`, set it in `.env` / `.env.local`, or click the API Token button in the header."
     );
   }
   return key;
@@ -17,9 +17,9 @@ function resolveSarvamKey(req: NextRequest): string {
 
 function buildSystemPrompt(languageCode?: string) {
   const langInstruction =
-    languageCode && languageCode !== "en-IN"
-      ? `The user spoke or wrote in language code "${languageCode}". Reply in that language using its native script (keep brand names, product models, and ₹ figures natural) so text-to-speech reads it smoothly. Always pass English keywords inside the "compare_vendor_prices" tool query.`
-      : `Reply in concise, warm Indian English using ₹.`;
+      languageCode && languageCode !== "en-IN"
+          ? `The user spoke or wrote in language code "${languageCode}". Reply in that language using its native script (keep brand names, product models, and ₹ figures natural) so text-to-speech reads it smoothly. Always pass English keywords inside the "compare_vendor_prices" tool query.`
+          : `Reply in concise, warm Indian English using ₹.`;
 
   return `You are Shreyas.AI, an intelligent Indian price-comparison assistant built to help shoppers save money across Amazon India, Flipkart, Ajio, and BigBasket.
 
@@ -37,14 +37,14 @@ const TOOLS = [
     function: {
       name: "compare_vendor_prices",
       description:
-        "Fetches product prices across Indian online vendors (Amazon, Flipkart, Ajio, BigBasket) once product category and basic user preference/budget are clear.",
+          "Fetches product prices across Indian online vendors (Amazon, Flipkart, Ajio, BigBasket) once product category and basic user preference/budget are clear.",
       parameters: {
         type: "object",
         properties: {
           query: {
             type: "string",
             description:
-              "Normalized English search query, e.g., 'Puma running shoes men under 3000' or 'India Gate basmati rice 5kg'",
+                "Normalized English search query, e.g., 'Puma running shoes men under 3000' or 'India Gate basmati rice 5kg'",
           },
           category: {
             type: "string",
@@ -63,9 +63,9 @@ const TOOLS = [
 ];
 
 async function callSarvam105B(
-  apiKey: string,
-  messages: Array<Record<string, unknown>>,
-  useTools = true
+    apiKey: string,
+    messages: Array<Record<string, unknown>>,
+    useTools = true
 ) {
   const payload: Record<string, unknown> = {
     model: "sarvam-105b",
@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
           content: JSON.stringify({
             comparedQuery: args.query,
             category: args.category,
-            vendors: offers,
+            vendors: offers.map(({ imageUrl: _img, ...rest }) => rest),
           }),
         },
       ];

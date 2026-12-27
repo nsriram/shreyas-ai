@@ -8,6 +8,7 @@ export interface VendorOffer {
   rating?: number;
   deliveryNote: string;
   url: string;
+  imageUrl?: string;
   isLowest?: boolean;
 }
 
@@ -187,15 +188,13 @@ function buildRetailerSearchUrl(vendor: string, productTitle: string): string {
     return meta.buildSearchUrl(cleanTitle);
   }
 
-  // If the merchant string itself looks like a domain (e.g., "puma.com" or "samsung.com/in")
   if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(vendor.trim())) {
     const host = vendor.trim().replace(/^https?:\/\//i, "").split("/")[0];
     return `https://${host}`;
   }
 
-  // Unlisted D2C or niche Indian store: route to that merchant via DuckDuckGo !ducky rather than Amazon
   return `https://duckduckgo.com/?q=${encodeURIComponent(
-      `!ducky ${vendor} ${cleanTitle} India`
+      `!ducky ${vendor}${cleanTitle} India`
   )}`;
 }
 
@@ -235,13 +234,11 @@ async function resolveRetailerProductUrl(params: {
   title: string;
   rawLink?: string;
 }): Promise<string> {
-  // 1. Use direct merchant link immediately if Serper Shopping provided a non-Google URL
   const direct = unwrapDirectMerchantUrl(params.rawLink);
   if (direct) return direct;
 
   const meta = findVendorMeta(params.vendor) || findVendorMeta(params.rawSource);
 
-  // 2. Targeted per-vendor organic search so each card resolves to its own retailer domain
   try {
     const searchQuery = meta
         ? `site:${meta.domain} ${params.title}`
@@ -274,7 +271,6 @@ async function resolveRetailerProductUrl(params: {
         if (meta) {
           if (host.includes(meta.domain)) return link;
         } else {
-          // For unlisted brand/D2C stores, skip unrelated marketplaces so we land on the brand's own site
           const isOtherMarketplace = VENDOR_REGISTRY.some((v) =>
               host.includes(v.domain)
           );
@@ -286,7 +282,6 @@ async function resolveRetailerProductUrl(params: {
     // Fall back to native store search URL on timeout or network blip
   }
 
-  // 3. Fallback to that specific retailer's native search URL
   return buildRetailerSearchUrl(params.vendor, params.title);
 }
 
@@ -453,6 +448,7 @@ export async function fetchVendorPrices(params: {
           rating?: number;
           deliveryNote: string;
           rawLink?: string;
+          imageUrl?: string;
         }> = [];
         const seenVendors = new Set<string>();
 
@@ -465,9 +461,15 @@ export async function fetchVendorPrices(params: {
           const vendor = normalizeVendorName(rawSource);
           const vendorKey = vendor.toLowerCase();
 
-          // Enforce distinct vendors across the 4 comparison cards
           if (seenVendors.has(vendorKey)) continue;
           seenVendors.add(vendorKey);
+
+          const rawImage =
+              typeof item.imageUrl === "string"
+                  ? item.imageUrl
+                  : typeof item.thumbnail === "string"
+                      ? item.thumbnail
+                      : undefined;
 
           candidates.push({
             vendor,
@@ -477,13 +479,13 @@ export async function fetchVendorPrices(params: {
             rating: typeof item.rating === "number" ? item.rating : undefined,
             deliveryNote: String(item.delivery || "Standard delivery across India"),
             rawLink: typeof item.link === "string" ? item.link : undefined,
+            imageUrl: rawImage && rawImage.startsWith("http") ? rawImage : undefined,
           });
 
           if (candidates.length >= 4) break;
         }
 
         if (candidates.length >= 2) {
-          // Resolve each shortlisted vendor's own product/store URL in parallel
           const resolvedOffers: VendorOffer[] = await Promise.all(
               candidates.map(async (c, idx) => ({
                 id: `${c.vendor}-${idx}`,
@@ -492,6 +494,7 @@ export async function fetchVendorPrices(params: {
                 priceInr: c.price,
                 rating: c.rating,
                 deliveryNote: c.deliveryNote,
+                imageUrl: c.imageUrl,
                 url: await resolveRetailerProductUrl({
                   serperKey,
                   vendor: c.vendor,
