@@ -110,6 +110,10 @@ export default function ShreyasHome() {
   const [transcribing, setTranscribing] = useState(false);
   const [recording, setRecording] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState<number | "verdict" | null>(null);
+  const [pendingAudio, setPendingAudio] = useState<{
+    src: string;
+    idx: number | "verdict";
+  } | null>(null);
   const [activeLang, setActiveLang] = useState<string>("en-IN");
 
   const [offers, setOffers] = useState<VendorOffer[]>([]);
@@ -150,13 +154,48 @@ export default function ShreyasHome() {
     return headers;
   }
 
+  function primeAudioElement() {
+    if (typeof window === "undefined") return;
+    if (!audioPlayerRef.current) {
+      audioPlayerRef.current = new Audio();
+    }
+    const el = audioPlayerRef.current;
+    el.playsInline = true;
+    const silentWav =
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    el.src = silentWav;
+    el.play().catch(() => {});
+  }
+
   function stopAudioPlayback() {
     if (audioPlayerRef.current) {
       audioPlayerRef.current.pause();
       audioPlayerRef.current.currentTime = 0;
-      audioPlayerRef.current = null;
     }
     setSpeakingIdx(null);
+    setPendingAudio(null);
+  }
+
+  async function playAudioSrc(src: string, badgeKey: number | "verdict") {
+    const el = audioPlayerRef.current ?? new Audio();
+    audioPlayerRef.current = el;
+    el.playsInline = true;
+    el.src = src;
+    el.onended = () => {
+      setSpeakingIdx(null);
+      setPendingAudio(null);
+    };
+    el.onerror = () => {
+      setSpeakingIdx(null);
+    };
+
+    try {
+      await el.play();
+      setPendingAudio(null);
+    } catch {
+      setSpeakingIdx(null);
+      setPendingAudio({ src, idx: badgeKey });
+    }
   }
 
   async function speakWithBulbul(
@@ -165,9 +204,7 @@ export default function ShreyasHome() {
       badgeKey: number | "verdict"
   ) {
     try {
-      stopAudioPlayback();
       setSpeakingIdx(badgeKey);
-
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: buildAuthHeaders({ "Content-Type": "application/json" }),
@@ -179,11 +216,8 @@ export default function ShreyasHome() {
         throw new Error(data.error || "TTS failed");
       }
 
-      const audio = new Audio(`data:${data.mimeType};base64,${data.audioBase64}`);
-      audioPlayerRef.current = audio;
-      audio.onended = () => setSpeakingIdx(null);
-      audio.onerror = () => setSpeakingIdx(null);
-      await audio.play();
+      const src = `data:${data.mimeType};base64,${data.audioBase64}`;
+      await playAudioSrc(src, badgeKey);
     } catch {
       setSpeakingIdx(null);
     }
@@ -267,6 +301,7 @@ export default function ShreyasHome() {
   async function toggleMicRecording() {
     if (recording && mediaRecorderRef.current) {
       if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
+      primeAudioElement();
       mediaRecorderRef.current.stop();
       setRecording(false);
       return;
@@ -289,6 +324,7 @@ export default function ShreyasHome() {
 
     try {
       stopAudioPlayback();
+      primeAudioElement();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mimeType = MediaRecorder.isTypeSupported("audio/webm")
           ? "audio/webm"
@@ -395,6 +431,20 @@ export default function ShreyasHome() {
                   <CheckCircle2 className="h-4 w-4" />
                   Save ₹{maxSaving.toLocaleString("en-IN")}
                 </div>
+            )}
+
+            {pendingAudio && (
+                <button
+                    type="button"
+                    onClick={() => {
+                      setSpeakingIdx(pendingAudio.idx);
+                      playAudioSrc(pendingAudio.src, pendingAudio.idx);
+                    }}
+                    className="min-h-[38px] flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Tap to Play Voice
+                </button>
             )}
 
             {speakingIdx !== null && (
@@ -513,15 +563,18 @@ export default function ShreyasHome() {
                     {m.role === "assistant" && m.viaVoice && (
                         <button
                             type="button"
-                            onClick={() =>
-                                speakingIdx === idx
-                                    ? stopAudioPlayback()
-                                    : speakWithBulbul(
-                                        m.content,
-                                        m.languageCode || activeLang,
-                                        idx
-                                    )
-                            }
+                            onClick={() => {
+                              if (speakingIdx === idx) {
+                                stopAudioPlayback();
+                              } else {
+                                primeAudioElement();
+                                speakWithBulbul(
+                                    m.content,
+                                    m.languageCode || activeLang,
+                                    idx
+                                );
+                              }
+                            }}
                             className="mt-1 ml-1 inline-flex items-center gap-1 text-xs text-slate-400 hover:text-amber-300"
                         >
                           <Volume2 className="h-3.5 w-3.5" />
